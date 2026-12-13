@@ -1,0 +1,119 @@
+name: Agent
+run-name: ${{ inputs.job }}
+
+# Агент Otto-тян. Работает в два шага:
+#   1) agent   — без прав на запись и без ключа Telegram; меняет файлы и отдаёт только патч и отчёт;
+#   2) publish — без чужого кода; кладёт патч в отдельную ветку agent/<номер> и выкладывает отчёт.
+# Файлы сценариев (.github/) агент менять не может, в main ничего не попадает без твоего «да».
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Номер задания (его придумывает бот)"
+        required: true
+      task:
+        description: "Задача для агента"
+        required: true
+      mode:
+        description: "dry (проверка цепочки) или run (настоящий агент)"
+        required: false
+        default: "dry"
+
+permissions:
+  contents: read
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Проверка
+        shell: bash
+        env:
+          JOB: ${{ inputs.job }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          [[ "$JOB" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Плохой номер задания"; exit 1; }
+          [[ "$MODE" =~ ^(dry|run)$ ]] || { echo "Режим только dry или run"; exit 1; }
+
+      - name: Работа агента
+        shell: bash
+        env:
+          JOB: ${{ inputs.job }}
+          MODE: ${{ inputs.mode }}
+          TASK: ${{ inputs.task }}
+          AI_KEY: ${{ secrets.AI_KEY }}
+          AI_BASE_URL: ${{ secrets.AI_BASE_URL }}
+          AI_MODEL: ${{ secrets.AI_MODEL }}
+        run: |
+          export OUT_DIR="$RUNNER_TEMP/out" TASK_FILE="$RUNNER_TEMP/task.txt"
+          mkdir -p "$OUT_DIR"
+          printf '%s' "$TASK" > "$TASK_FILE"
+          python3 agent/run.py
+
+      - name: Собрать изменения
+        if: always()
+        shell: bash
+        env:
+          JOB: ${{ inputs.job }}
+        run: |
+          OUT="$RUNNER_TEMP/out"
+          mkdir -p "$OUT"
+          # Сценарии и служебные папки агент менять не может.
+          git add -A -- . ':!.github' ':!node_modules'
+          if ! git diff --cached --quiet; then
+            git -c user.name=agent -c user.email=agent@example.invalid diff --cached --binary > "$OUT/${JOB}__changes.patch"
+          fi
+          ls -la "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-out
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: ignore
+
+  publish:
+    needs: agent
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-out
+          path: out
+
+      - name: Ветка и релиз
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          JOB: ${{ inputs.job }}
+        run: |
+          [[ "$JOB" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || exit 1
+          if [ -f "out/${JOB}__changes.patch" ]; then
+            git config user.name "Otto-tyan agent"
+            git config user.email "agent@users.noreply.github.com"
+            git checkout -b "agent/$JOB" origin/main
+            git apply --index "out/${JOB}__changes.patch"
+            git commit -q -m "Агент: задание $JOB"
+            git push -q origin "agent/$JOB"
+            echo "Ветка agent/$JOB создана" >> "out/${JOB}__report.md"
+          fi
+          gh release view results >/dev/null 2>&1 \
+            || gh release create results --title "Results" --notes "Готовые файлы заданий бота Otto-тян (временные)."
+          gh release upload results out/* --clobber
+          gh release view results --json assets --jq '.assets | sort_by(.createdAt) | .[:-60] | .[].name' \
+            | while read -r n; do gh release delete-asset results "$n" -y || true; done
