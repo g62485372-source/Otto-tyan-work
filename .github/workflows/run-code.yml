@@ -1,0 +1,96 @@
+name: Run code
+run-name: ${{ inputs.job }}
+
+# Бот Otto-тян присылает скрипт в runs/<номер>/, этот сценарий его запускает
+# (Python, Node или bash, до 10 минут) и кладёт вывод и файлы из out/ в релиз "results".
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Номер задания (его придумывает бот)"
+        required: true
+      lang:
+        description: "python, node или bash"
+        required: true
+        default: "python"
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Запуск
+        shell: bash
+        env:
+          JOB: ${{ inputs.job }}
+          LANG_NAME: ${{ inputs.lang }}
+        run: |
+          mkdir -p result
+          [[ "$JOB" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Плохой номер задания" > "result/${JOB:-x}__output.txt"; exit 1; }
+          D="runs/$JOB"
+          if [ ! -d "$D" ]; then echo "Нет папки $D" > "result/${JOB}__output.txt"; exit 1; fi
+          cd "$D"
+          mkdir -p out
+          set +e
+          case "$LANG_NAME" in
+            python)
+              [ -f requirements.txt ] && pip install -q --break-system-packages -r requirements.txt
+              timeout 600 python3 main.py > ../../output.raw 2>&1 ;;
+            node)
+              [ -f package.json ] && npm install --silent
+              timeout 600 node main.js > ../../output.raw 2>&1 ;;
+            bash)
+              timeout 600 bash main.sh > ../../output.raw 2>&1 ;;
+            *)
+              echo "Неизвестный язык: $LANG_NAME" > ../../output.raw ;;
+          esac
+          CODE=$?
+          cd ../..
+          {
+            head -c 200000 output.raw
+            echo
+            echo "[код завершения: $CODE]"
+          } > "result/${JOB}__output.txt"
+          if [ -n "$(ls -A "$D/out" 2>/dev/null)" ]; then
+            (cd "$D/out" && zip -qr "../../../result/${JOB}__out.zip" .)
+          fi
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: result/
+          if-no-files-found: ignore
+
+  publish:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: out
+          path: out
+      - name: В релиз results
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view results >/dev/null 2>&1 \
+            || gh release create results --title "Results" --notes "Готовые файлы заданий бота Otto-тян (временные)."
+          gh release upload results out/* --clobber
+          gh release view results --json assets --jq '.assets | sort_by(.createdAt) | .[:-60] | .[].name' \
+            | while read -r n; do gh release delete-asset results "$n" -y || true; done

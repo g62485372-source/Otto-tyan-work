@@ -1,0 +1,120 @@
+name: Build APK
+run-name: ${{ inputs.job }}
+
+# Бот Otto-тян присылает HTML-игру в projects/<имя>/, этот сценарий упаковывает её в APK
+# (оболочка template/webview-game) и кладёт результат в релиз "results".
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Номер задания (его придумывает бот)"
+        required: true
+      project:
+        description: "Папка внутри projects/"
+        required: true
+      title:
+        description: "Название приложения"
+        required: false
+        default: "Игра"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Проверка и подготовка
+        shell: bash
+        env:
+          JOB: ${{ inputs.job }}
+          PROJECT: ${{ inputs.project }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          mkdir -p out
+          [[ "$JOB" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Плохой номер задания" > "out/error.txt"; exit 1; }
+          [[ "$PROJECT" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Плохое имя проекта: допустимы латинские буквы, цифры, - и _" > "out/${JOB}__error.txt"; exit 1; }
+          if [ ! -f "projects/$PROJECT/index.html" ]; then
+            echo "Нет файла projects/$PROJECT/index.html. Игра должна начинаться с index.html." > "out/${JOB}__error.txt"
+            exit 1
+          fi
+          rm -rf build_dir
+          cp -r template/webview-game build_dir
+          mkdir -p build_dir/app/src/main/assets
+          cp -r "projects/$PROJECT/." build_dir/app/src/main/assets/
+          ID=$(echo "$PROJECT" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9')
+          echo "APP_ID=com.otto.games.g${ID:-app}" >> "$GITHUB_ENV"
+          NAME=$(python3 -c "import os,re; t=os.environ.get('TITLE') or 'Игра'; print(re.sub(r'[^\w \-]', '', t, flags=re.U).strip()[:30] or 'Игра')")
+          echo "APP_NAME=$NAME" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Сборка
+        shell: bash
+        working-directory: build_dir
+        run: |
+          gradle :app:assembleDebug --no-daemon -PappId="$APP_ID" "-PappName=$APP_NAME" 2>&1 | tee ../build.log
+
+      - name: Результат
+        if: always()
+        shell: bash
+        env:
+          JOB: ${{ inputs.job }}
+          PROJECT: ${{ inputs.project }}
+        run: |
+          mkdir -p out
+          APK=$(ls build_dir/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1 || true)
+          if [ -n "$APK" ]; then
+            cp "$APK" "out/${JOB}__${PROJECT}.apk"
+          elif [ ! -f "out/${JOB}__error.txt" ]; then
+            {
+              grep -E "^e: |error:|FAILED|What went wrong|Execution failed" -A4 build.log | head -60 || true
+              echo "-----"
+              tail -n 25 build.log || true
+            } > "out/${JOB}__error.txt"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out/
+          if-no-files-found: ignore
+
+  publish:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: out
+          path: out
+      - name: В релиз results
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view results >/dev/null 2>&1 \
+            || gh release create results --title "Results" --notes "Готовые файлы заданий бота Otto-тян (временные)."
+          gh release upload results out/* --clobber
+          # храним последние 60 файлов
+          gh release view results --json assets --jq '.assets | sort_by(.createdAt) | .[:-60] | .[].name' \
+            | while read -r n; do gh release delete-asset results "$n" -y || true; done
