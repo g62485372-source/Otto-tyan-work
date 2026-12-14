@@ -1,0 +1,1 @@
+- [b1] Тесты проекта запускаются из корня репозитория командой `python3 -m unittest -v test_calc.py` (или `python3 -m unittest discover`). `calc.py` — ручной парсер выражений без eval, функция calc() возвращает float и бросает ValueError на ошибки.
