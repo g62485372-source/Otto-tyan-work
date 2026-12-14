@@ -54,7 +54,7 @@ jobs:
           export OUT_DIR="$RUNNER_TEMP/out" TASK_FILE="$RUNNER_TEMP/task.txt"
           mkdir -p "$OUT_DIR"
           printf '%s' "$TASK" > "$TASK_FILE"
-          python3 agent/run.py
+          python3 -B agent/run.py
 
       - name: Собрать изменения
         if: always()
@@ -65,7 +65,7 @@ jobs:
           OUT="$RUNNER_TEMP/out"
           mkdir -p "$OUT"
           # Сценарии и служебные папки агент менять не может.
-          git add -A -- . ':!.github' ':!node_modules'
+          git add -A -- . ':!.github' ':!agent' ':!AGENT_RULES.md' ':!**/__pycache__' ':!node_modules'
           if ! git diff --cached --quiet; then
             git -c user.name=agent -c user.email=agent@example.invalid diff --cached --binary > "$OUT/${JOB}__changes.patch"
           fi
