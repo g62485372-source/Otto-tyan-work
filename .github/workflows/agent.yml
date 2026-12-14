@@ -19,6 +19,10 @@ on:
         description: "dry (проверка цепочки) или run (настоящий агент)"
         required: false
         default: "dry"
+      kind:
+        description: "task (обычная задача) или game (игра: больше шагов, браузер для проверки, меняет только projects/ и memory/)"
+        required: false
+        default: "task"
 
 permissions:
   contents: read
@@ -37,13 +41,25 @@ jobs:
         env:
           JOB: ${{ inputs.job }}
           MODE: ${{ inputs.mode }}
+          KIND: ${{ inputs.kind }}
         run: |
+          [[ "$KIND" =~ ^(task|game)$ ]] || { echo "Вид задания: task или game"; exit 1; }
           [[ "$JOB" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Плохой номер задания"; exit 1; }
           [[ "$MODE" =~ ^(dry|run)$ ]] || { echo "Режим только dry или run"; exit 1; }
+
+      - name: Браузер для проверки игр
+        if: inputs.kind == 'game' && inputs.mode == 'run'
+        shell: bash
+        run: |
+          python3 -m pip install --quiet playwright
+          python3 -m playwright install --with-deps chromium
 
       - name: Работа агента
         shell: bash
         env:
+          AGENT_MAX_STEPS: ${{ inputs.kind == 'game' && '70' || '40' }}
+          AGENT_MAX_SECONDS: ${{ inputs.kind == 'game' && '3000' || '2700' }}
+          AGENT_MAX_TOKENS: ${{ inputs.kind == 'game' && '1500000' || '700000' }}
           JOB: ${{ inputs.job }}
           MODE: ${{ inputs.mode }}
           TASK: ${{ inputs.task }}
@@ -61,11 +77,16 @@ jobs:
         shell: bash
         env:
           JOB: ${{ inputs.job }}
+          KIND: ${{ inputs.kind }}
         run: |
           OUT="$RUNNER_TEMP/out"
           mkdir -p "$OUT"
           # Сценарии и служебные папки агент менять не может.
-          git add -A -- . ':!.github' ':!agent' ':!AGENT_RULES.md' ':!**/__pycache__' ':!node_modules'
+          if [ "$KIND" = "game" ]; then
+            for d in projects memory; do [ -d "$d" ] && git add -A -- "$d" ':!**/__pycache__' ':!node_modules' || true; done
+          else
+            git add -A -- . ':!.github' ':!agent' ':!AGENT_RULES.md' ':!**/__pycache__' ':!node_modules'
+          fi
           if ! git diff --cached --quiet; then
             git -c user.name=agent -c user.email=agent@example.invalid diff --cached --binary > "$OUT/${JOB}__changes.patch"
           fi

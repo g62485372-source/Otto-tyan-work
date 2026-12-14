@@ -17,6 +17,10 @@ on:
         description: "Название приложения"
         required: false
         default: "Игра"
+      ref:
+        description: "Ветка агента (agent/номер), откуда взять игру; пусто = main"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -30,9 +34,25 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Проверка ветки
+        shell: bash
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          [[ -z "$REF" || "$REF" =~ ^agent/[A-Za-z0-9_-]{1,40}$ ]] || { echo "Плохая ветка"; exit 1; }
+
+      # Игру берём из ветки агента, а оболочку (template) — только из main.
+      - uses: actions/checkout@v4
+        if: inputs.ref != ''
+        with:
+          ref: ${{ inputs.ref }}
+          path: srcref
+          persist-credentials: false
+
       - name: Проверка и подготовка
         shell: bash
         env:
+          REF: ${{ inputs.ref }}
           JOB: ${{ inputs.job }}
           PROJECT: ${{ inputs.project }}
           TITLE: ${{ inputs.title }}
@@ -40,14 +60,16 @@ jobs:
           mkdir -p out
           [[ "$JOB" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Плохой номер задания" > "out/error.txt"; exit 1; }
           [[ "$PROJECT" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Плохое имя проекта: допустимы латинские буквы, цифры, - и _" > "out/${JOB}__error.txt"; exit 1; }
-          if [ ! -f "projects/$PROJECT/index.html" ]; then
+          SRC=.
+          [ -n "$REF" ] && SRC=srcref
+          if [ ! -f "$SRC/projects/$PROJECT/index.html" ]; then
             echo "Нет файла projects/$PROJECT/index.html. Игра должна начинаться с index.html." > "out/${JOB}__error.txt"
             exit 1
           fi
           rm -rf build_dir
           cp -r template/webview-game build_dir
           mkdir -p build_dir/app/src/main/assets
-          cp -r "projects/$PROJECT/." build_dir/app/src/main/assets/
+          cp -r "$SRC/projects/$PROJECT/." build_dir/app/src/main/assets/
           ID=$(echo "$PROJECT" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9')
           echo "APP_ID=com.otto.games.g${ID:-app}" >> "$GITHUB_ENV"
           NAME=$(python3 -c "import os,re; t=os.environ.get('TITLE') or 'Игра'; print(re.sub(r'[^\w \-]', '', t, flags=re.U).strip()[:30] or 'Игра')")
