@@ -61,6 +61,15 @@ with sync_playwright() as pw:
             ok(True, "виден экран конца с «Ещё раз»")
             again.tap(); pg.wait_for_timeout(800)
             ok(find(pg, AGAIN) is None, "«Ещё раз» запускает игру заново")
+    try:
+        has = pg.evaluate("typeof window.__selftest === 'function'")
+        if has:
+            r = pg.evaluate("(async()=>{try{return await window.__selftest()}catch(e){return 'исключение: '+e}})()")
+            ok(r is True, "самопроверка логики __selftest" + ("" if r is True else ": " + str(r)[:300]))
+        else:
+            print("INFO __selftest не найден (для сложных игр он обязателен)")
+    except Exception as e:
+        ok(False, "самопроверка упала: " + str(e)[:200])
     ok(pg.evaluate("document.documentElement.scrollWidth") <= 390, "ничего не выходит за ширину экрана")
     ok(len(errs) == 0, "ошибок консоли нет" + (": " + "; ".join(errs[:3]) if errs else ""))
     br.close()

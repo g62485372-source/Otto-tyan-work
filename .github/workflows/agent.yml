@@ -30,7 +30,7 @@ permissions:
 jobs:
   agent:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,12 +43,12 @@ jobs:
           MODE: ${{ inputs.mode }}
           KIND: ${{ inputs.kind }}
         run: |
-          [[ "$KIND" =~ ^(task|game)$ ]] || { echo "Вид задания: task или game"; exit 1; }
+          [[ "$KIND" =~ ^(task|game|biggame)$ ]] || { echo "Вид задания: task или game"; exit 1; }
           [[ "$JOB" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Плохой номер задания"; exit 1; }
           [[ "$MODE" =~ ^(dry|run)$ ]] || { echo "Режим только dry или run"; exit 1; }
 
       - name: Браузер для проверки игр
-        if: inputs.kind == 'game' && inputs.mode == 'run'
+        if: (inputs.kind == 'game' || inputs.kind == 'biggame') && inputs.mode == 'run'
         shell: bash
         run: |
           python3 -m pip install --quiet playwright
@@ -57,9 +57,11 @@ jobs:
       - name: Работа агента
         shell: bash
         env:
-          AGENT_MAX_STEPS: ${{ inputs.kind == 'game' && '70' || '40' }}
-          AGENT_MAX_SECONDS: ${{ inputs.kind == 'game' && '3000' || '2700' }}
-          AGENT_MAX_TOKENS: ${{ inputs.kind == 'game' && '1500000' || '700000' }}
+          KIND: ${{ inputs.kind }}
+          AGENT_MAX_STEPS: ${{ inputs.kind == 'biggame' && '140' || inputs.kind == 'game' && '70' || '40' }}
+          AGENT_MAX_SECONDS: ${{ inputs.kind == 'biggame' && '6000' || inputs.kind == 'game' && '3000' || '2700' }}
+          AGENT_MAX_TOKENS: ${{ inputs.kind == 'biggame' && '4000000' || inputs.kind == 'game' && '1500000' || '700000' }}
+          AGENT_MAX_OUT: ${{ inputs.kind == 'biggame' && '12000' || '6000' }}
           JOB: ${{ inputs.job }}
           MODE: ${{ inputs.mode }}
           TASK: ${{ inputs.task }}
@@ -82,7 +84,7 @@ jobs:
           OUT="$RUNNER_TEMP/out"
           mkdir -p "$OUT"
           # Сценарии и служебные папки агент менять не может.
-          if [ "$KIND" = "game" ]; then
+          if [ "$KIND" = "game" ] || [ "$KIND" = "biggame" ]; then
             for d in projects memory; do [ -d "$d" ] && git add -A -- "$d" ':!**/__pycache__' ':!node_modules' || true; done
           else
             git add -A -- . ':!.github' ':!agent' ':!AGENT_RULES.md' ':!**/__pycache__' ':!node_modules'
