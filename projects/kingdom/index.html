@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#101820">
+  <title>Королевство</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- Стартовый экран -->
+  <section id="screen-start" class="screen">
+    <div class="crown">👑</div>
+    <h1>Королевство</h1>
+    <p class="subtitle">Пошаговая стратегия 8×8</p>
+
+    <div class="diff" id="diffPick">
+      <button class="btn diff-btn" data-diff="easy">🌿 Лёгкий</button>
+      <button class="btn diff-btn selected" data-diff="normal">⚔️ Обычный</button>
+      <button class="btn diff-btn" data-diff="hard">🔥 Сложный</button>
+    </div>
+
+    <button id="btnPlay" class="btn primary big">▶ Играть</button>
+    <button id="btnContinue" class="btn big hidden">⏩ Продолжить</button>
+    <div class="row">
+      <button id="btnHowStart" class="btn">📖 Как играть</button>
+      <button id="btnSoundStart" class="btn icon-wide" aria-label="Звук">🔊</button>
+    </div>
+    <p class="tiny">Цель — разрушить замок врага</p>
+  </section>
+
+  <!-- Игровой экран -->
+  <section id="screen-game" class="screen hidden">
+    <header id="hud">
+      <div class="res"><span>🪙 Золото</span><b id="resGold">0</b></div>
+      <div class="res"><span>🪵 Дерево</span><b id="resWood">0</b></div>
+      <div class="res"><span>🍞 Еда</span><b id="resFood">0</b></div>
+      <button id="btnPause" class="btn icon-btn" aria-label="Пауза">⏸</button>
+    </header>
+    <div id="banner">Ход 1</div>
+    <div id="boardWrap"><canvas id="board"></canvas></div>
+    <div id="info">Тапни своего воина, чтобы выбрать его.</div>
+    <div id="panel"></div>
+  </section>
+
+  <!-- Как играть -->
+  <div id="ov-howto" class="overlay hidden">
+    <div class="card">
+      <h2>📖 Как играть</h2>
+      <ol class="howto">
+        <li><b>Цель</b> — разрушить красный замок врага и защитить свой синий замок.</li>
+        <li><b>Ресурсы</b> (золото 🪙, дерево 🪵, еда 🍞) приходят в начале твоего хода. Строй фермы, лесопилки, рудники и казармы.</li>
+        <li><b>Найм</b>: в казарме можно нанять одного воина в ход. Воин появляется рядом с казармой.</li>
+        <li><b>Бой</b>: мечник бьёт всадника, всадник — лучника, лучник — мечника. Лучник стреляет на 2 клетки, остальные — на 1.</li>
+        <li><b>Ход</b>: тапни своего воина, затем синюю клетку для движения или врага для атаки. Каждый воин ходит и бьёт один раз за ход.</li>
+        <li>Нажми <b>«Закончить ход»</b>, после чего сходит противник. Победа или поражение — по падению замка.</li>
+      </ol>
+      <button id="btnHowClose" class="btn primary">Понятно</button>
+    </div>
+  </div>
+
+  <!-- Пауза -->
+  <div id="ov-pause" class="overlay hidden">
+    <div class="card">
+      <h2>⏸ Пауза</h2>
+      <p class="note" id="pauseInfo">Игра сохраняется автоматически.</p>
+      <button id="btnResume" class="btn primary">Продолжить</button>
+      <button id="btnPauseHow" class="btn">📖 Как играть</button>
+      <button id="btnPauseSound" class="btn">🔊 Звук: вкл</button>
+      <button id="btnPauseRestart" class="btn">🔄 Заново</button>
+      <button id="btnPauseMenu" class="btn">🏠 В меню</button>
+    </div>
+  </div>
+
+  <!-- Результат -->
+  <div id="ov-result" class="overlay hidden">
+    <div class="card">
+      <div class="result-icon" id="resultIcon">🏆</div>
+      <h2 id="resultTitle">Победа!</h2>
+      <p class="note" id="resultText"></p>
+      <div class="stats" id="resultStats"></div>
+      <button id="btnAgain" class="btn primary big">🔄 Ещё раз</button>
+      <button id="btnResultMenu" class="btn">🏠 В меню</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/state.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/save.js"></script>
+<script src="js/screens.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
