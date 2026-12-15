@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Тапер</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0c1218;color:#e8eef4;
+font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;touch-action:none;
+-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0;touch-action:none}
+#hud{position:fixed;left:0;top:0;right:0;z-index:2;display:flex;align-items:center;gap:14px;
+padding:calc(10px + env(safe-area-inset-top)) 80px 8px 14px;pointer-events:none;font-size:13px;line-height:1.1}
+.stat{display:flex;flex-direction:column;gap:3px;min-width:0}
+.stat .lbl{color:#7a8a99;font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+.stat b{font-size:19px;font-weight:700;color:#e8eef4;font-variant-numeric:tabular-nums}
+.stat b.rec{color:#f5c451}
+.lives{display:flex;gap:5px;height:19px;align-items:center}
+.lives i{display:block;width:13px;height:13px;border-radius:50%;background:#ff6b6b;
+box-shadow:0 0 8px rgba(255,107,107,.45);transition:background .15s,box-shadow .15s,transform .15s}
+.lives i.off{background:#2a3743;box-shadow:none;transform:scale(.82)}
+#pauseBtn{position:fixed;z-index:3;right:12px;top:calc(8px + env(safe-area-inset-top));
+width:58px;height:58px;min-width:56px;min-height:56px;border-radius:16px;
+border:1px solid #2b3b49;background:rgba(24,34,44,.88);color:#dbe6ef;
+font-size:19px;font-weight:800;letter-spacing:1px;display:flex;align-items:center;justify-content:center;
+cursor:pointer;touch-action:manipulation;padding:0}
+#pauseBtn:active{background:#26394b;transform:scale(.95)}
+#pauseBtn[hidden]{display:none}
+.overlay{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;
+justify-content:center;text-align:center;gap:14px;padding:28px 22px;
+background:rgba(8,13,18,.86);overflow:hidden}
+.overlay.hidden{display:none}
+.overlay h1{margin:0;font-size:clamp(30px,10vw,42px);line-height:1.1;font-weight:800;letter-spacing:.01em;color:#f2f7fb}
+.overlay p{margin:0;font-size:15px;line-height:1.5;color:#93a4b4;max-width:320px}
+.big{min-width:210px;min-height:60px;margin-top:10px;padding:16px 34px;font-size:20px;font-weight:800;
+border:none;border-radius:18px;background:#2bb6a3;color:#06211d;cursor:pointer;touch-action:manipulation;
+box-shadow:0 8px 24px rgba(43,182,163,.28)}
+.big:active{background:#3fd0bc;transform:scale(.97)}
+.ghost{min-width:180px;min-height:56px;padding:14px 26px;font-size:16px;font-weight:700;border-radius:16px;
+border:1px solid #2f4252;background:transparent;color:#b9c8d5;cursor:pointer;touch-action:manipulation}
+.ghost:active{background:#1a2835}
+.scoreBig{font-size:clamp(46px,16vw,68px);font-weight:800;line-height:1;color:#f2f7fb;font-variant-numeric:tabular-nums}
+.scoreLine{font-size:16px;color:#93a4b4}
+.scoreLine b{color:#f5c451;font-size:20px}
+.recBadge{font-size:15px;font-weight:700;color:#06211d;background:#f5c451;border-radius:999px;padding:7px 16px}
+.recBadge.hidden{display:none}
+.endStats{display:flex;flex-direction:column;align-items:center;gap:8px}
+@media (max-height:640px){
+  .overlay{gap:10px;padding:18px 20px}
+  .big{margin-top:6px;min-height:56px;padding:12px 28px;font-size:18px}
+  .overlay p{font-size:14px}
+}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" aria-hidden="true">
+  <div class="stat"><span class="lbl">Счёт</span><b id="score">0</b></div>
+  <div class="stat"><span class="lbl">Рекорд</span><b id="best" class="rec">0</b></div>
+  <div class="stat"><span class="lbl">Жизни</span><span class="lives" id="lives"><i></i><i></i><i></i></span></div>
+</div>
+
+<button id="pauseBtn" type="button" aria-label="Пауза" hidden>&#10074;&#10074;</button>
+
+<div id="startScreen" class="overlay">
+  <h1>Тапер</h1>
+  <p>Тапай по растущим кругам, пока они не лопнули. Чем быстрее тап — тем больше очков. Три жизни.</p>
+  <button id="playBtn" class="big" type="button">Играть</button>
+</div>
+
+<div id="pauseScreen" class="overlay hidden">
+  <h1>Пауза</h1>
+  <p id="pauseInfo">Счёт: 0</p>
+  <button id="resumeBtn" class="big" type="button">Продолжить</button>
+  <button id="pauseRestartBtn" class="ghost" type="button">Начать заново</button>
+</div>
+
+<div id="overScreen" class="overlay hidden">
+  <h1>Игра окончена</h1>
+  <div class="endStats">
+    <div class="scoreLine">Счёт</div>
+    <div class="scoreBig" id="finalScore">0</div>
+    <div class="scoreLine">Рекорд: <b id="finalBest">0</b></div>
+    <div class="recBadge hidden" id="newRecord">Новый рекорд!</div>
+  </div>
+  <button id="againBtn" class="big" type="button">Ещё раз</button>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+  var scoreEl = document.getElementById('score');
+  var bestEl = document.getElementById('best');
+  var livesEl = document.getElementById('lives');
+  var lifeDots = livesEl.querySelectorAll('i');
+  var pauseBtn = document.getElementById('pauseBtn');
+  var startScreen = document.getElementById('startScreen');
+  var pauseScreen = document.getElementById('pauseScreen');
+  var overScreen = document.getElementById('overScreen');
+  var pauseInfo = document.getElementById('pauseInfo');
+  var finalScoreEl = document.getElementById('finalScore');
+  var finalBestEl = document.getElementById('finalBest');
+  var newRecordEl = document.getElementById('newRecord');
+  var playBtn = document.getElementById('playBtn');
+  var resumeBtn = document.getElementById('resumeBtn');
+  var pauseRestartBtn = document.getElementById('pauseRestartBtn');
+  var againBtn = document.getElementById('againBtn');
+
+  var STORAGE_KEY = 'tapper_best';
+  var COLORS = ['#2dd4bf', '#60a5fa', '#fbbf24', '#f472b6', '#a78bfa'];
+  var MAX_LIVES = 3;
+
+  var DPR = 1;
+  var W = 0, H = 0;
+  var state = 'menu'; // menu | playing | paused | over
+  var score = 0;
+  var lives = MAX_LIVES;
+  var best = 0;
+  var elapsed = 0;       // секунды текущей игры
+  var spawnTimer = 0;
+  var combo = 0;
+  var circles = [];
+  var particles = [];
+  var popups = [];
+  var flash = 0;
+  var nowT = 0;          // время для фоновой анимации
+  var lastTs = 0;
+  var activePointers = {};
+
+  best = readBest();
+  if (best < 0) best = 0;
+
+  /* ---------- звук (WebAudio, только после первого касания) ---------- */
+  var audioCtx = null;
+  function ensureAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') { try { audioCtx.resume(); } catch (e) {} }
+      return;
+    }
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+    } catch (e) { audioCtx = null; }
+  }
+  function beep(freq, dur, vol, type) {
+    if (!audioCtx) return;
+    try {
+      var t = audioCtx.currentTime;
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(vol || 0.12, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    } catch (e) {}
+  }
+
+  /* ---------- утилиты ---------- */
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  function readBest() {
+    try {
+      var v = Number(localStorage.getItem(STORAGE_KEY) || 0) || 0;
+      return v > 0 ? Math.floor(v) : 0;
+    } catch (e) { return 0; }
+  }
+  function saveBest(v) {
+    try { localStorage.setItem(STORAGE_KEY, String(v)); } catch (e) {}
+  }
+
+  /* ---------- размеры / DPR ---------- */
+  function resize() {
+    var rect = canvas.getBoundingClientRect();
+    W = Math.max(200, Math.round(rect.width || window.innerWidth || 360));
+    H = Math.max(200, Math.round(rect.height || window.innerHeight || 640));
+    DPR = Math.min(window.devicePixelRatio || 1, 3);
+    var pw = Math.round(W * DPR);
+    var ph = Math.round(H * DPR);
+    if (canvas.width !== pw) canvas.width = pw;
+    if (canvas.height !== ph) canvas.height = ph;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    // держим круги внутри новых границ
+    var topPad = 92, sidePad = 12, bottomPad = 16;
+    var minX = sidePad, maxX = W - sidePad, minY = topPad, maxY = H - bottomPad;
+    if (maxX <= minX) maxX = minX + 1;
+    if (maxY <= minY) maxY = minY + 1;
+    for (var i = 0; i < circles.length; i++) {
+      var c = circles[i];
+      var maxR = Math.max(28, Math.min((maxX - minX) / 2, (maxY - minY) / 2) - 4);
+      c.rmax = Math.min(c.rmax, maxR);
+      if (c.rmax < c.r0 + 6) c.r0 = Math.max(8, c.rmax - 6);
+      c.x = clamp(c.x, minX + c.rmax, maxX - c.rmax);
+      c.y = clamp(c.y, minY + c.rmax, maxY - c.rmax);
+    }
+  }
+
+  /* ---------- HUD ---------- */
+  function updateHud() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(Math.max(best, score));
+    for (var i = 0; i < lifeDots.length; i++) {
+      if (i < lives) lifeDots[i].classList.remove('off');
+      else lifeDots[i].classList.add('off');
+    }
+    pauseInfo.textContent = 'Счёт: ' + score;
+  }
+
+  /* ---------- экраны ---------- */
+  function showOverlay(which) {
+    startScreen.classList.toggle('hidden', which !== 'start');
+    pauseScreen.classList.toggle('hidden', which !== 'pause');
+    overScreen.classList.toggle('hidden', which !== 'over');
+    pauseBtn.hidden = which !== null;
+  }
+
+  /* ---------- жизненный цикл игры ---------- */
+  function resetRun() {
+    circles = [];
+    particles = [];
+    popups = [];
+    score = 0;
+    lives = MAX_LIVES;
+    elapsed = 0;
+    spawnTimer = 0.15;
+    combo = 0;
+    flash = 0;
+    activePointers = {};
+    updateHud();
+  }
+
+  function startGame() {
+    ensureAudio();
+    if (score > best) { best = score; saveBest(best); }
+    resetRun();
+    state = 'playing';
+    lastTs = 0;
+    showOverlay(null);
+    beep(520, 0.09, 0.08, 'triangle');
+  }
+
+  function pauseGame() {
+    if (state !== 'playing') return;
+    state = 'paused';
+    activePointers = {};
+    updateHud();
+    showOverlay('pause');
+  }
+
+  function resumeGame() {
+    if (state !== 'paused') return;
+    ensureAudio();
+    state = 'playing';
+    lastTs = 0;
+    showOverlay(null);
+  }
+
+  function endGame() {
+    if (state === 'over') return;
+    state = 'over';
+    activePointers = {};
+    var isRecord = false;
+    if (score > best) {
+      best = score;
+      isRecord = true;
+      saveBest(best);
+    } else if (score === 0 && best === 0) {
+      // рекорд остаётся нулевым, ничего не сохраняем
+    }
+    finalScoreEl.textContent = String(score);
+    finalBestEl.textContent = String(best);
+    newRecordEl.classList.toggle('hidden', !isRecord);
+    updateHud();
+    showOverlay('over');
+    beep(190, 0.3, 0.12, 'sawtooth');
+  }
+
+  /* ---------- сложность и спавн ---------- */
+  function difficulty() {
+    var level = elapsed;
+    var minDim = Math.min(W, H);
+    var baseR = clamp(minDim * 0.12, 46, 86);
+    var rmax = baseR * clamp(1 - level * 0.0055, 0.72, 1);
+    var life = Math.max(0.72, 1.85 - level * 0.012);
+    var interval = Math.max(0.42, 1.2 - level * 0.014 - score * 0.002);
+    var maxActive = Math.min(6, 2 + Math.floor(level / 16) + Math.floor(score / 90));
+    return { rmax: rmax, life: life, interval: interval, maxActive: maxActive };
+  }
+
+  function spawnCircle() {
+    var d = difficulty();
+    var topPad = 92, sidePad = 12, bottomPad = 16;
+    var minX = sidePad + d.rmax, maxX = W - sidePad - d.rmax;
+    var minY = topPad + d.rmax, maxY = H - bottomPad - d.rmax;
+    if (maxX < minX) { minX = maxX = W / 2; }
+    if (maxY < minY) { minY = maxY = Math.max(topPad, H / 2); }
+
+    var x = 0, y = 0, ok = false;
+    for (var attempt = 0; attempt < 24; attempt++) {
+      x = rand(minX, maxX);
+      y = rand(minY, maxY);
+      ok = true;
+      for (var i = 0; i < circles.length; i++) {
+        var c = circles[i];
+        var dx = c.x - x, dy = c.y - y;
+        var need = c.rmax + d.rmax + 14;
+        if (dx * dx + dy * dy < need * need) { ok = false; break; }
+      }
+      if (ok) break;
+    }
+    circles.push({
+      x: x,
+      y: y,
+      r0: d.rmax * 0.3,
+      rmax: d.rmax,
+      age: 0,
+      life: d.life,
+      color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      seed: Math.random() * 6.28
+    });
+  }
+
+  /* ---------- попадания ---------- */
+  function addBurst(x, y, color, count) {
+    for (var i = 0; i < count; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var sp = rand(60, 220);
+      particles.push({
+        x: x, y: y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        r: rand(2, 5),
+        life: rand(0.28, 0.5),
+        age: 0,
+        color: color
+      });
+    }
+  }
+
+  function popCircle(c) {
+    var idx = circles.indexOf(c);
+    if (idx >= 0) circles.splice(idx, 1);
+    var progress = clamp(c.age / c.life, 0, 1);
+    var remaining = 1 - progress;
+    var pts = 10 + Math.round(20 * remaining);
+    combo = Math.min(combo + 1, 10);
+    if (combo >= 3) pts += Math.min(10, combo * 2);
+    score += pts;
+    var r = c.r0 + (c.rmax - c.r0) * progress;
+    addBurst(c.x, c.y, c.color, 12);
+    popups.push({ x: c.x, y: c.y - r * 0.25, text: '+' + pts, age: 0, life: 0.75, color: c.color });
+    updateHud();
+    beep(440 + remaining * 520 + combo * 20, 0.08, 0.1, 'sine');
+  }
+
+  function missCircle(c) {
+    var idx = circles.indexOf(c);
+    if (idx >= 0) circles.splice(idx, 1);
+    lives = Math.max(0, lives - 1);
+    combo = 0;
+    flash = 1;
+    addBurst(c.x, c.y, '#ff6b6b', 8);
+    updateHud();
+    beep(140, 0.18, 0.13, 'square');
+    if (lives <= 0) endGame();
+  }
+
+  function tryPop(px, py) {
+    if (state !== 'playing') return false;
+    for (var i = circles.length - 1; i >= 0; i--) {
+      var c = circles[i];
+      var progress = clamp(c.age / c.life, 0, 1);
+      var r = c.r0 + (c.rmax - c.r0) * progress;
+      var dx = px - c.x, dy = py - c.y;
+      var tol = r + 8;
+      if (dx * dx + dy * dy <= tol * tol) {
+        popCircle(c);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /* ---------- ввод ---------- */
+  function eventPos(e) {
+    var rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    if (state !== 'playing') return;
+    if (e.cancelable) e.preventDefault();
+    ensureAudio();
+    activePointers[e.pointerId] = true;
+    var p = eventPos(e);
+    tryPop(p.x, p.y);
+  }, { passive: false });
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (state !== 'playing') return;
+    if (!activePointers[e.pointerId]) return;
+    if (e.cancelable) e.preventDefault();
+    var p = eventPos(e);
+    tryPop(p.x, p.y);
+  }, { passive: false });
+
+  function releasePointer(e) {
+    if (activePointers[e.pointerId]) delete activePointers[e.pointerId];
+  }
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', releasePointer);
+  canvas.addEventListener('pointerleave', releasePointer);
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  playBtn.addEventListener('click', function () { startGame(); });
+  againBtn.addEventListener('click', function () { startGame(); });
+  resumeBtn.addEventListener('click', function () { resumeGame(); });
+  pauseRestartBtn.addEventListener('click', function () { startGame(); });
+  pauseBtn.addEventListener('click', function (e) {
+    e.preventDefault();
+    ensureAudio();
+    if (state === 'playing') pauseGame();
+    else if (state === 'paused') resumeGame();
+  });
+  // чтобы на телефоне пауза срабатывала мгновенно, даже если click чуть задержан
+  pauseBtn.addEventListener('pointerdown', function (e) {
+    e.stopPropagation();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (k === ' ' || k === 'Enter') {
+      e.preventDefault();
+      if (state === 'menu' || state === 'over') startGame();
+      else if (state === 'paused') resumeGame();
+      else if (state === 'playing') pauseGame();
+    } else if (k === 'p' || k === 'P' || k === 'Escape' || k === 'з' || k === 'З') {
+      e.preventDefault();
+      if (state === 'playing') pauseGame();
+      else if (state === 'paused') resumeGame();
+    }
+  });
+
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  document.addEventListener('touchmove', function (e) {
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+
+  /* ---------- отрисовка ---------- */
+  function drawBackground() {
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#0b141c');
+    g.addColorStop(0.55, '#0e1922');
+    g.addColorStop(1, '#0a1118');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // спокойные плавающие пятна света
+    var blobs = [
+      { bx: 0.22, by: 0.28, r: Math.max(W, H) * 0.42, col: 'rgba(45,212,191,0.085)', sp: 0.00021 },
+      { bx: 0.82, by: 0.72, r: Math.max(W, H) * 0.46, col: 'rgba(96,165,250,0.075)', sp: -0.00017 }
+    ];
+    for (var i = 0; i < blobs.length; i++) {
+      var b = blobs[i];
+      var cx = W * b.bx + Math.sin(nowT * b.sp + i * 2.1) * W * 0.12;
+      var cy = H * b.by + Math.cos(nowT * b.sp * 1.3 + i) * H * 0.08;
+      var rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, b.r);
+      rg.addColorStop(0, b.col);
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // едва заметная сетка
+    ctx.strokeStyle = 'rgba(255,255,255,0.028)';
+    ctx.lineWidth = 1;
+    var step = 44;
+    for (var x = step; x < W; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, H);
+      ctx.stroke();
+    }
+    for (var y = step; y < H; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(W, y + 0.5);
+      ctx.stroke();
+    }
+  }
+
+  function drawCircle(c) {
+    var progress = clamp(c.age / c.life, 0, 1);
+    var r = c.r0 + (c.rmax - c.r0) * progress;
+    var danger = progress > 0.82;
+    var color = c.color;
+    var pulse = danger ? (0.5 + 0.5 * Math.sin(nowT * 0.03)) : 1;
+
+    // мягкое свечение
+    var glow = ctx.createRadialGradient(c.x, c.y, r * 0.35, c.x, c.y, r * 1.45);
+    glow.addColorStop(0, hexA(color, 0.22 + 0.08 * pulse));
+    glow.addColorStop(1, hexA(color, 0));
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // полупрозрачная заливка
+    ctx.fillStyle = hexA(color, 0.16);
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // слабое внешнее кольцо (полный круг)
+    ctx.strokeStyle = hexA(color, 0.22);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // яркая дуга оставшегося времени
+    var remain = Math.max(0.0001, 1 - progress);
+    ctx.strokeStyle = danger ? '#ff8a8a' : color;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remain);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+
+    // центральная точка
+    ctx.fillStyle = hexA(color, 0.85);
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, Math.max(4, r * 0.16), 0, Math.PI * 2);
+    ctx.fill();
+
+    // внутренний блик
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.arc(c.x - r * 0.32, c.y - r * 0.32, Math.max(2, r * 0.09), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function hexA(hex, a) {
+    var h = hex.replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+  }
+
+  function draw() {
+    drawBackground();
+
+    for (var i = 0; i < circles.length; i++) drawCircle(circles[i]);
+
+    for (i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      var k = 1 - clamp(p.age / p.life, 0, 1);
+      ctx.globalAlpha = k;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * (0.5 + 0.5 * k), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    for (i = 0; i < popups.length; i++) {
+      var t = popups[i];
+      var kk = clamp(t.age / t.life, 0, 1);
+      ctx.globalAlpha = 1 - kk * kk;
+      ctx.fillStyle = t.color;
+      ctx.font = '700 22px -apple-system,"Segoe UI",Roboto,Arial,sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(t.text, t.x, t.y - kk * 44);
+    }
+    ctx.globalAlpha = 1;
+
+    if (flash > 0.01) {
+      ctx.fillStyle = 'rgba(255,80,80,' + (flash * 0.22).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  /* ---------- обновление ---------- */
+  function update(dt) {
+    nowT += dt * 1000;
+    if (flash > 0) flash = Math.max(0, flash - dt * 2.6);
+
+    // частицы и всплывающие очки живут всегда, чтобы красиво догорать после конца
+    var i;
+    for (i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.age += dt;
+      if (p.age >= p.life) { particles.splice(i, 1); continue; }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.pow(0.04, dt);
+      p.vy = p.vy * Math.pow(0.04, dt) + 140 * dt;
+    }
+    for (i = popups.length - 1; i >= 0; i--) {
+      var t = popups[i];
+      t.age += dt;
+      if (t.age >= t.life) popups.splice(i, 1);
+    }
+
+    if (state !== 'playing') return;
+
+    elapsed += dt;
+    var d = difficulty();
+
+    // рост и "лопанье" кругов
+    for (i = circles.length - 1; i >= 0; i--) {
+      var c = circles[i];
+      c.age += dt;
+      if (c.age >= c.life) {
+        missCircle(c);
+        if (state !== 'playing') return; // жизней не осталось
+      }
+    }
+
+    // спавн
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      if (circles.length < d.maxActive) {
+        spawnCircle();
+        spawnTimer = d.interval * rand(0.78, 1.22);
+      } else {
+        spawnTimer = 0.18;
+      }
+    }
+  }
+
+  /* ---------- главный цикл ---------- */
+  function frame(ts) {
+    if (!lastTs) lastTs = ts;
+    var dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+    if (dt < 0) dt = 0;
+    if (dt > 0.1) dt = 0.1; // защита от скачков после сворачивания
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- отладка/проверка ---------- */
+  window.__tapper = {
+    getState: function () {
+      return {
+        state: state,
+        score: score,
+        lives: lives,
+        best: best,
+        elapsed: elapsed,
+        circles: circles.length,
+        combo: combo,
+        width: W,
+        height: H,
+        dpr: DPR
+      };
+    },
+    circles: function () {
+      return circles.map(function (c) {
+        var progress = clamp(c.age / c.life, 0, 1);
+        return {
+          x: c.x, y: c.y,
+          r: c.r0 + (c.rmax - c.r0) * progress,
+          rmax: c.rmax,
+          remain: 1 - progress
+        };
+      });
+    },
+    end: function () { endGame(); },
+    start: function () { startGame(); }
+  };
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', function () { setTimeout(resize, 180); });
+  if (window.visualViewport) {
+    try { window.visualViewport.addEventListener('resize', resize); } catch (e) {}
+  }
+
+  updateHud();
+  showOverlay('start');
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
