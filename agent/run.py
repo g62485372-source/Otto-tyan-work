@@ -246,12 +246,23 @@ def fallback_calls(text: str):
 
 
 def shrink(messages):
-    total = sum(len(str(m.get("content") or "")) for m in messages)
-    if total < 160_000:
-        return
-    for m in messages[1:-8]:
-        if m["role"] == "tool" and len(m["content"]) > 300:
-            m["content"] = m["content"][:200] + "\n…(старый вывод убран для экономии)"
+    """Экономия токенов: старые длинные выводы и тексты записанных файлов заменяются заглушками
+    (файлы лежат на диске, их можно перечитать)."""
+    for m in messages[1:-6]:
+        if m["role"] == "tool" and len(m["content"]) > 500:
+            m["content"] = m["content"][:300] + "\n…(старый вывод убран для экономии)"
+        for tc in (m.get("tool_calls") or []):
+            fn = tc.get("function") or {}
+            raw = fn.get("arguments") or ""
+            if len(raw) > 600:
+                try:
+                    a = json.loads(raw)
+                    for k, v in list(a.items()):
+                        if isinstance(v, str) and len(v) > 200:
+                            a[k] = v[:80] + f"…(убрано для экономии, было {len(v)} симв.; файл на диске)"
+                    fn["arguments"] = json.dumps(a, ensure_ascii=False)
+                except Exception:
+                    pass
 
 
 messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "ЗАДАЧА:\n" + TASK}]
